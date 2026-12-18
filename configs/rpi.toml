@@ -45,7 +45,7 @@ gz_path = "{{ local.env.HOME }}/system_imaging/disk/smashbox-rpi-arm64.img.gz"
 script = "apps/readalongbox/readalongbox.py"
 rootfs = "apps/readalongbox/rootfs"
 packages = ["pcscd", "libccid", "python3-pyscard", "polkitd", "python3-elgato-streamdeck",
-            "python3-pil"]
+            "python3-pil", "python3-numpy"]
 # The USB stick holding the books. noauto: the udev rule in the app's
 # rootfs starts the mount when a stick with this label appears. ro:
 # pulling the stick out while it is mounted cannot corrupt it.

@@ -196,6 +196,20 @@ def test_tone():
     assert len(pcm) == 2 * 800 * 2 * 2  # two tones, 800 frames, stereo, 16 bit
 
 
+def test_greeting_sound_runs_up_and_rings_out():
+    import array
+    rate = 8000
+    samples = array.array("h", readalongbox.greeting_sound(rate))
+    # The run, then the chord ringing out from its end.
+    frames = (int(len(readalongbox.GREETING_RUN) * readalongbox.GREETING_RUN_STEP * rate)
+              + int(readalongbox.GREETING_RING_SECS * rate))
+    assert len(samples) == 2 * frames
+    assert samples[0::2] == samples[1::2]  # the same on both channels
+    assert max(abs(v) for v in samples) == 12000
+    # Faded in and out, so neither end clicks.
+    assert abs(samples[0]) < 100 and abs(samples[-2]) < 100
+
+
 @pytest.fixture
 def headless_app(tmp_path, monkeypatch):
     """The app without a display. The books' audio files are empty, so
@@ -211,6 +225,39 @@ def headless_app(tmp_path, monkeypatch):
     yield app
     app.playback.stop()
     pygame.quit()
+
+
+def _fake_greeting(app, monkeypatch) -> list:
+    """Replaces the greeting sound with one that records its calls."""
+    events = []
+    sound = type("Sound", (), {"set_volume": lambda self, v: events.append(("volume", v)),
+                               "play": lambda self: events.append("play"),
+                               "stop": lambda self: events.append("stop")})()
+    monkeypatch.setattr(app, "snd_greeting", sound)
+    return events
+
+
+def test_the_main_loop_greets_once(headless_app, monkeypatch):
+    events = _fake_greeting(headless_app, monkeypatch)
+    headless_app.running = False
+    headless_app.run()
+    assert events.count("play") == 1
+
+
+def test_a_muted_box_does_not_greet(headless_app, monkeypatch):
+    events = _fake_greeting(headless_app, monkeypatch)
+    headless_app.playback.set_muted(True)
+    headless_app.greet()
+    assert "play" not in events
+
+
+def test_the_greeting_stops_when_a_book_opens(headless_app, monkeypatch):
+    app = headless_app
+    events = _fake_greeting(app, monkeypatch)
+    app.greet()
+    assert events == [("volume", readalongbox.volume_gain(app.volume_level)), "play"]
+    app.handle_tag("0A")
+    assert events[-1] == "stop"
 
 
 def test_headless_tags_open_play_and_switch(headless_app):
@@ -752,6 +799,7 @@ def deck_panel(tmp_path):
         pytest.skip("needs streamdeck and Pillow")
     presses = queue.Queue()
     panel = readalongbox.StreamDeckPanel(presses, transport="dummy")
+    panel._intro_pending = False  # the greeting has tests of its own
     writes = []
     panel.deck.set_key_image = lambda key, image: writes.append(key)
     panel.presses_seen = presses
@@ -959,6 +1007,36 @@ def test_deck_panel_reconnects(deck_panel, monkeypatch):
     deck_panel._tried_at -= readalongbox.StreamDeckPanel.RETRY_SECONDS
     deck_panel.show(PLAYING, None, 0)
     assert deck_panel.status == "Stream Deck Mini"
+    assert deck_panel._shown[0][0] == "intro"  # a deck found again greets
+
+
+def test_deck_intro_fades_in_and_out_across_the_keys():
+    pytest.importorskip("PIL")
+    steps = readalongbox.DECK_INTRO_STEPS
+    first, middle, last = (readalongbox.deck_intro_frame(i, 72)
+                           for i in (0, steps // 2, steps - 1))
+    assert len(middle) == readalongbox.DECK_KEY_COUNT
+    assert {img.size for img in middle} == {(72, 72)}
+    assert all(img.getbbox() is None for img in first + last)  # black
+    assert all(img.getbbox() is not None for img in middle)
+
+
+def test_deck_panel_greets_when_found_and_not_over_a_book(deck_panel, tmp_path):
+    deck_panel._intro_pending = True  # as _connect leaves it
+    time.sleep(0.2)  # the main loop starts a while after the connect
+    deck_panel.show(readalongbox.led_states(False, False, False), None, 0)
+    # The greeting starts at its first frame, not at the connect.
+    assert [deck_panel._shown[k] for k in ALL_KEYS] == [("intro", 0, k) for k in ALL_KEYS]
+    assert _pressed(deck_panel) == []
+    deck_panel._intro_at -= readalongbox.DECK_INTRO_SECS
+    deck_panel.show(readalongbox.led_states(False, False, False), None, 0)
+    assert set(deck_panel._shown.values()) == {("blank",)}
+    # A book opened during the greeting ends it for good.
+    deck_panel._intro_at = time.monotonic()
+    deck_panel.show(PLAYING, _book_with_cover(tmp_path), 0)
+    assert deck_panel._shown[KEY["play"]][0] == "play"
+    deck_panel.show(readalongbox.led_states(False, False, False), None, 0)
+    assert set(deck_panel._shown.values()) == {("blank",)}
 
 
 def _bomb_png(path):

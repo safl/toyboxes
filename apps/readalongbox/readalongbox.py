@@ -49,6 +49,7 @@ import json
 import math
 import os
 import queue
+import random
 import re
 import threading
 import struct
@@ -77,6 +78,7 @@ try:
 except OSError:
     pass
 
+import numpy as np  # noqa: E402
 import pygame  # noqa: E402
 from pygame._sdl2.video import Renderer, Texture, Window  # noqa: E402
 
@@ -502,6 +504,37 @@ def tone(frequencies: tuple[float, ...], seconds: float, rate: int) -> bytes:
     return samples.tobytes()
 
 
+# The greeting the box plays once it is ready: a harp run up a pentatonic
+# scale, GREETING_RUN_STEP seconds a note, and a chord ringing out after it.
+GREETING_RUN = (523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98)
+GREETING_RUN_STEP = 0.07
+GREETING_CHORD = (523.25, 783.99, 1046.5, 1318.51)
+GREETING_RING_SECS = 2.0
+
+
+def pluck(freq: float, seconds: float, decay: float, rate: int):
+    """A plucked note with its second and third harmonics, falling by 1/e
+    every ``decay`` seconds and faded in and out so that it does not click."""
+    t = np.arange(int(seconds * rate)) / rate
+    env = np.exp(-t / decay) * np.minimum(1.0, t / 0.004) * np.minimum(1.0, (seconds - t) / 0.02)
+    wave = sum(a * np.sin(2 * np.pi * n * freq * t) for n, a in ((1, 1.0), (2, 0.3), (3, 0.1)))
+    return env * wave
+
+
+def greeting_sound(rate: int) -> bytes:
+    """16-bit stereo PCM of GREETING_RUN followed by GREETING_CHORD."""
+    chord_at = int(len(GREETING_RUN) * GREETING_RUN_STEP * rate)
+    out = np.zeros(chord_at + int(GREETING_RING_SECS * rate))
+    for i, f in enumerate(GREETING_RUN):
+        note = pluck(f, 0.8, 0.25, rate)
+        start = int(i * GREETING_RUN_STEP * rate)
+        out[start:start + len(note)] += note
+    for f in GREETING_CHORD:
+        out[chord_at:] += 0.6 * pluck(f, GREETING_RING_SECS, 0.6, rate)[:len(out) - chord_at]
+    out *= 12000 / np.abs(out).max()
+    return np.repeat(out.astype(np.int16), 2).tobytes()
+
+
 # ---------------------------------------------------------------------------
 # Buttons
 # ---------------------------------------------------------------------------
@@ -857,6 +890,101 @@ def deck_book_image(size: int):
     return img.resize((size, size), Image.LANCZOS)
 
 
+# The deck's greeting when it is found: a night sky with a crescent moon
+# fades in across the six keys, a shooting star crosses it from bottom left
+# to top right and leaves twinkling stars behind, and the sky fades out to
+# the black keys of the shelf. DECK_INTRO_STEPS frames over DECK_INTRO_SECS.
+DECK_INTRO_SECS = 3.0
+DECK_INTRO_STEPS = 36
+DECK_INTRO_STARS = 28
+DECK_SKY_TOP = (10, 12, 48)
+DECK_SKY_BOTTOM = (56, 26, 88)
+DECK_STAR = (255, 226, 140)
+
+
+def _comet_at(u: float, w: float, h: float) -> tuple[float, float]:
+    """Where the shooting star is at ``u``, 0 to 1 of its way across a sky
+    of ``w`` by ``h``: on an arc from bottom left, off the sky, to top right."""
+    return (w * (-0.05 + 1.1 * u), h * (0.8 - 0.65 * u - 0.2 * math.sin(math.pi * u)))
+
+
+def _sparkle(d, x: float, y: float, r: float, fill):
+    """A four-pointed star of radius ``r`` at (x, y)."""
+    i = r * 0.22
+    d.polygon([(x - r, y), (x - i, y - i), (x, y - r), (x + i, y - i),
+               (x + r, y), (x + i, y + i), (x, y + r), (x - i, y + i)], fill=fill)
+
+
+@functools.lru_cache(maxsize=2)
+def _deck_intro_sky(size: int):
+    """The sky across the six keys of ``size`` and the gaps between them,
+    supersampled; the crescent moon's mask, in the top left key; and the
+    stars, each with where on its way the shooting star passes it and it
+    appears, its position, radius and twinkle phase."""
+    s = DECK_SUPERSAMPLE // 2
+    gap = round(size * DECK_COVER_GAP)
+    w, h = s * (3 * size + 2 * gap), s * (2 * size + gap)
+    shade = Image.linear_gradient("L").resize((w, h))
+    sky = Image.composite(Image.new("RGB", (w, h), DECK_SKY_BOTTOM),
+                          Image.new("RGB", (w, h), DECK_SKY_TOP), shade)
+    mx, my, mr = w * 0.14, h * 0.24, h * 0.17
+    moon = Image.new("L", (w, h), 0)
+    md = ImageDraw.Draw(moon)
+    md.ellipse((mx - mr, my - mr, mx + mr, my + mr), fill=255)
+    md.ellipse((mx - mr * 0.55, my - mr * 1.15, mx + mr * 1.25, my + mr * 0.65), fill=0)
+    rng = random.Random(7)
+    stars = []
+    while len(stars) < DECK_INTRO_STARS:
+        x, y = rng.uniform(0.03, 0.97) * w, rng.uniform(0.06, 0.94) * h
+        if math.hypot(x - mx, y - my) < mr * 1.4:
+            continue
+        u = (x / w + 0.05) / 1.1
+        stars.append((u, x, y, rng.uniform(0.05, 0.1) * s * size, rng.random()))
+    return sky, moon, stars
+
+
+@functools.lru_cache(maxsize=DECK_INTRO_STEPS)
+def deck_intro_frame(step: int, size: int) -> tuple:
+    """The faces of keys 0 to 5 at frame ``step`` of the deck's greeting."""
+    sky, moon, stars = _deck_intro_sky(size)
+    w, h = sky.size
+    p = step / (DECK_INTRO_STEPS - 1)
+    light = min(1.0, p / 0.15, (1 - p) / 0.2)
+    img = Image.blend(Image.new("RGB", sky.size, "black"), sky, light)
+    d = ImageDraw.Draw(img)
+    u = (p - 0.05) / 0.55
+    behind = _mix((0, 0, 0), _mix(DECK_SKY_TOP, DECK_SKY_BOTTOM, 0.5), light)
+    img.paste(_mix(behind, DECK_STAR, light), mask=moon)
+    for star_u, x, y, r, phase in stars:
+        if u < star_u:
+            continue
+        age = p - (0.05 + 0.55 * star_u)
+        twinkle = 0.7 + 0.3 * math.sin(2 * math.pi * (3 * age + phase))
+        glow = min(1.0, age / 0.05) * light * twinkle
+        _sparkle(d, x, y, r * (1.0 + 0.6 * max(0.0, 1 - age / 0.1)),
+                 _mix(behind, DECK_STAR, glow))
+    if 0 <= u <= 1.1:
+        r = 0.09 * h
+        # The tail: a streak that narrows and fades over the last quarter of
+        # the way, drawn as short segments from its end to the head.
+        for k in range(24, 0, -1):
+            a, b = _comet_at(u - 0.01 * k, w, h), _comet_at(u - 0.01 * (k - 1), w, h)
+            d.line((a, b), fill=_mix(behind, DECK_STAR, 1 - k / 25),
+                   width=max(1, round(r * 0.6 * (1 - k / 25))))
+        x, y = _comet_at(u, w, h)
+        for scale, color in ((1.3, _mix(behind, DECK_STAR, 0.5)), (1.0, DECK_STAR),
+                             (0.5, (255, 255, 255))):
+            d.ellipse((x - r * scale / 2, y - r * scale / 2, x + r * scale / 2, y + r * scale / 2),
+                      fill=color)
+        _sparkle(d, x, y, r * 1.4, (255, 255, 255))
+    gap = round(size * DECK_COVER_GAP)
+    img = img.resize((3 * size + 2 * gap, 2 * size + gap), Image.LANCZOS)
+    step_px = size + gap
+    return tuple(_rounded(img.crop((col * step_px, row * step_px,
+                                    col * step_px + size, row * step_px + size)))
+                 for row in range(2) for col in range(3))
+
+
 def deck_icon(name: str, state: str, blink_on: bool) -> tuple[str, tuple]:
     """Symbol and colour for a control key: the play key shows pause while
     a book plays, and blinks its play symbol while the book is paused."""
@@ -878,7 +1006,8 @@ class StreamDeckPanel:
     key shows the page or chapter playing and is not pressed. Key presses arrive on the
     library's reader thread and are queued for the main loop. A deck
     plugged in later is found within RETRY_SECONDS; one unplugged is
-    dropped and looked for again."""
+    dropped and looked for again. A deck plays ``deck_intro_frame`` when it
+    is found, unless a book is open or opens."""
 
     RETRY_SECONDS = 5.0
     BRIGHTNESS = 60
@@ -892,6 +1021,8 @@ class StreamDeckPanel:
         self._held: set[int] = set()
         self._actions: dict[int, str] = {}
         self._tried_at = 0.0
+        self._intro_at: float | None = None
+        self._intro_pending = False
         self._connect()
 
     def _connect(self):
@@ -922,6 +1053,7 @@ class StreamDeckPanel:
         self.deck = deck
         self._shown = {}
         self._actions = {}
+        self._intro_pending = True
         self.status = deck.deck_type()
         print(f"[deck] {self.status}", flush=True)
 
@@ -966,14 +1098,18 @@ class StreamDeckPanel:
         pause, except that in a book of more than one page or chapter they
         are previous and next, next grayed out and doing nothing on the
         last. The play key shows play while the book waits, breathing, and
-        pause while it plays."""
+        pause while it plays. While the greeting plays, the keys show it and
+        do nothing."""
         glow = deck_pulse(time.monotonic())
+        intro = self._intro_step(book)
         wants = {}
         for key in range(DECK_KEY_COUNT):
             name = DECK_KEYS.get(key)
             held = key in self._held
             want: tuple = (None, ("blank",))
-            if book is None or name is None:
+            if intro is not None:
+                want = (None, ("intro", intro, key))
+            elif book is None or name is None:
                 pass
             elif key in DECK_COVER_KEYS:
                 col, row = DECK_COVER_KEYS[key]
@@ -996,9 +1132,27 @@ class StreamDeckPanel:
             wants[key] = want
         return wants
 
+    def _intro_step(self, book: Book | None) -> int | None:
+        """The frame of the greeting to show, or None once it has played
+        or a book is open. The greeting starts at the first frame shown, not
+        at the connect, which at start comes well before the main loop."""
+        if self._intro_pending:
+            self._intro_pending = False
+            self._intro_at = time.monotonic()
+        if self._intro_at is None:
+            return None
+        step = int((time.monotonic() - self._intro_at) / DECK_INTRO_SECS * DECK_INTRO_STEPS)
+        if book is not None or step >= DECK_INTRO_STEPS:
+            self._intro_at = None
+            return None
+        return step
+
     def _render(self, want: tuple):
         size = self.deck.key_image_format()["size"][0]
         name, *rest = want
+        if name == "intro":
+            step, key = rest
+            return deck_intro_frame(step, size)[key]
         if name == "cover":
             return deck_cover_tile(rest[0], size, *rest[1:])
         if name == "play":
@@ -1422,10 +1576,11 @@ class Readalongbox:
         self.finished_at: float | None = None
         self._page_tex = None
         self._prev_page_tex = None
-        self.snd_unknown = None
+        self.snd_unknown = self.snd_greeting = None
         if self.audio_ok:
             rate = pygame.mixer.get_init()[0]
             self.snd_unknown = pygame.mixer.Sound(buffer=tone((660.0, 440.0), 0.15, rate))
+            self.snd_greeting = pygame.mixer.Sound(buffer=greeting_sound(rate))
 
         self.presses: queue.Queue[str] = queue.Queue()
         self.panels: list = []
@@ -1573,9 +1728,19 @@ class Readalongbox:
         self._prev_page_tex = None
         self._page_tex = self._load_page(0)
         self.turned_at = time.monotonic()
+        if self.snd_greeting is not None:
+            self.snd_greeting.stop()
         self.playback.start(book, at=at)
         self._bookmarked_at = time.monotonic()
         self._bookmarked_paused = False
+
+    def greet(self):
+        """Plays the greeting sound, which says that the box is ready for
+        a book. A book that opens stops it."""
+        print("[init] ready", flush=True)
+        if self.snd_greeting is not None and not self.playback.muted:
+            self.snd_greeting.set_volume(volume_gain(self.volume_level))
+            self.snd_greeting.play()
 
     def save_bookmark(self):
         """Writes where the open audiobook is, or forgets it once the book
@@ -1820,6 +1985,7 @@ class Readalongbox:
 
     def run(self):
         clock = pygame.time.Clock()
+        self.greet()
         while self.running:
             clock.tick(30)
             for event in pygame.event.get():

@@ -19,6 +19,12 @@ nothing while it plays. A tag that no book lists plays a short two-tone
 sound. An audiobook continues where it was left, a few seconds before; a
 read-along book starts from its first page.
 
+When the box is ready to read a tag, after it boots or after the app
+restarts, it plays a short harp run up the scale and a chord, and the
+Stream Deck shows a shooting star crossing a night sky with a crescent
+moon across its six keys for three seconds. A tag placed during the
+greeting stops it and plays the book.
+
 The box needs no monitor. Sound goes out the 3.5 mm jack to a powered
 speaker, the tags are read with an ACR122U or ACR1552 USB reader through
 pcscd, and a Stream Deck Mini shows the cover and the page and takes the
@@ -55,8 +61,9 @@ The volume moves in 6 dB steps from -42 dB to 0 dB below the jack's level,
 and the app starts at -18 dB. While a book is paused, each press plays a
 short tone at the new volume.
 
-A deck plugged in after start is found within five seconds. The key layout
-is ``DECK_KEYS`` in ``apps/readalongbox/readalongbox.py``.
+A deck plugged in after start is found within five seconds, and shows the
+night sky unless a book is open. The key layout is ``DECK_KEYS`` in
+``apps/readalongbox/readalongbox.py``.
 
 PaPiRus e-ink HAT
 -----------------
