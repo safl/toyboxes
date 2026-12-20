@@ -20,6 +20,18 @@ mount their root filesystem read-only, so the boxes are switched off by
 pulling the plug. The images are published with each
 [release](https://github.com/safl/toyboxes/releases).
 
+## The first readalongbox
+
+The first readalongbox is built into a wooden chest, run from a USB power bank
+through an inline switch, with the Stream Deck Mini on a cloth-covered board
+and the RFID reader under it. At start the deck shows its night sky; a book
+placed on the board opens with its cover across the deck.
+
+| | |
+|---|---|
+| ![The closed chest](docs/src/readalongbox/photos/chest-closed.jpg) | ![The Stream Deck showing the night sky at start](docs/src/readalongbox/photos/night-sky.jpg) |
+| ![A book open and playing](docs/src/readalongbox/photos/playing.jpg) | ![The Stream Deck with the book's cover, page one of 14](docs/src/readalongbox/photos/deck.jpg) |
+
 ## Documentation
 
 The apps, making books from tapes, building and flashing the images, and the
