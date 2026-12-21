@@ -25,6 +25,12 @@ Stream Deck shows a shooting star crossing a night sky with a crescent
 moon across its six keys for three seconds. A tag placed during the
 greeting stops it and plays the book.
 
+.. figure:: photos/night-sky.jpg
+   :width: 600px
+   :alt: The Stream Deck showing the night sky at start
+
+   The night sky on the Stream Deck at start.
+
 The box needs no monitor. Sound goes out the 3.5 mm jack to a powered
 speaker, the tags are read with an ACR122U or ACR1552 USB reader through
 pcscd, and a Stream Deck Mini shows the cover and the page and takes the
@@ -37,6 +43,27 @@ The books are not in the repository and not in the image. They are
 recordings and scans of published books, so they live on a USB stick
 labelled ``READALONG``, which the image mounts read-only at
 ``/media/readalong``.
+
+.. _sec-readalongbox-box:
+
+The first box
+-------------
+
+The first readalongbox is built into a wooden chest, run from a USB power
+bank through an inline switch, with the Stream Deck Mini on a cloth-covered
+board and the RFID reader under it.
+
+.. figure:: photos/chest-closed.jpg
+   :width: 600px
+   :alt: The closed chest
+
+   The chest, closed.
+
+.. figure:: photos/playing.jpg
+   :width: 600px
+   :alt: A book open and playing in the chest
+
+   A book placed on the board, open and playing.
 
 .. _sec-readalongbox-deck:
 
@@ -56,6 +83,12 @@ a book of one page or chapter, the bottom two keys play and pause instead.
 The play key shows pause while a book plays, and pulses while it is
 paused. A key is grayed out when pressing it would do nothing, such as
 louder at the loudest step or next on the last page.
+
+.. figure:: photos/deck.jpg
+   :width: 600px
+   :alt: The Stream Deck with a book's cover, on page one of 14
+
+   A book's cover across the four keys on the right, on page one of 14.
 
 The volume moves in 6 dB steps from -42 dB to 0 dB below the jack's level,
 and the app starts at -18 dB. While a book is paused, each press plays a
