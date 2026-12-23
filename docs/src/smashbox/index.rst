@@ -14,9 +14,11 @@ fugl, fløjte, frø and får. Games sit alongside free play: counting 1 to 9,
 the alphabet, counting 1 to 30, whack-a-mole, and a pretend terminal.
 
 The games say the letter or number they ask for in Danish when it appears,
-and again after a wrong key, at most every four seconds. A hit on a number
-says the whole number, so the last key of 21 says enogtyve, and a digit key
-says its number in free play too. The voice is not in the repository or in the
+and again after a wrong key, at most every four seconds. In counting and the
+alphabet a hit plays the chime alone. In whack-a-mole a hit also plays the
+key's own sound, K a cat, a cow or a piano, and the next target appears when
+those sounds have ended. Free play and the pretend terminal say no words. The
+voice is not in the repository or in the
 released images: it is one file per item in
 ``apps/smashbox/assets/sounds/voice/``, named ``a.wav`` to ``z.wav`` and
 ``0.wav`` to ``30.wav`` (``.ogg`` works too), which ``.gitignore`` excludes

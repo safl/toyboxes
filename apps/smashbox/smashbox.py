@@ -2762,6 +2762,7 @@ class Smashbox:
         self._target_serial = 0
         self._voice_serial = 0
         self._voice_said_at = float("-inf")
+        self._sound_until = 0.0
         self._voice_due_at = None
         # When the current target was picked; a theme's mascot pops up
         # from then, or from the end of the celebration, whichever is later.
@@ -3091,6 +3092,8 @@ class Smashbox:
     def _play(self, sound):
         if sound is None or not self.audio_ok or self.muted:
             return
+        self._sound_until = max(self._sound_until,
+                                time.monotonic() + sound.get_length())
         # Sound.play() finds a free channel and plays, returning None if
         # all 16 channels are busy (drop-on-overflow). Equivalent to the
         # old find_channel(False) + ch.play() two-step, minus a Python
@@ -3107,11 +3110,9 @@ class Smashbox:
           2. Cycled keys (animals + instruments, grouped by Danish first
              letter — see _KEY_CYCLES_TABLE) — advance the per-key cycle
              and play that item's sound + clip.
-          3. Count words (digit keys 1..9) — single sound per digit; no
-             clip (the digit char is drawn by burst as the letter sprite).
-          4. Modifier keys (Shift/Ctrl/Alt/CapsLock/Insert/Delete/Home)
+          3. Modifier keys (Shift/Ctrl/Alt/CapsLock/Insert/Delete/Home)
              — piano-note default sound + clip from _special_clip.
-          5. Everything else — piano-note default, no clip."""
+          4. Everything else — piano-note default, no clip."""
         k = event.key
         # 1. Action keys.
         if k == pygame.K_SPACE:
@@ -3146,19 +3147,13 @@ class Smashbox:
             self._play(snd)
             return clip_idx
 
-        # 3. Digits say their number.
-        digit_snd = self.snd_voice.get(event.unicode or "")
-        if digit_snd is not None and event.unicode.isdigit():
-            self._play(digit_snd)
-            return None
-
-        # 4. Modifier keys (sprite-only, no sound override).
+        # 3. Modifier keys (sprite-only, no sound override).
         mod_clip = self._special_clip.get(k)
         if mod_clip is not None:
             self._play_piano_default(event)
             return mod_clip
 
-        # 5. Default piano voice.
+        # 4. Default piano voice.
         self._play_piano_default(event)
         return None
 
@@ -3461,13 +3456,10 @@ class Smashbox:
             fly = None
         call = self.snd_cast.get(mascot[1]) if mascot else None
         self._play(call or self.snd_special.get("chime"))
-        # Layer the matched key's own sound on top of the chime — hitting
-        # the "D" target in whack-a-mole also plays a dog bark, etc. A
-        # number says itself, so the last key of 21 says 21 and not 1.
-        said = self.snd_voice.get(self.target[1])
-        if self.target[0] == "number" and said is not None:
-            self._play(said)
-        else:
+        # In whack-a-mole the matched key's own sound plays on top of the
+        # chime, hitting D also barks; the sequence games, whose hits come
+        # faster, play the chime alone.
+        if self.game_state not in SEQUENCES:
             self._play_for_keydown(event)
         self.game_hits += 1
 
@@ -3503,8 +3495,15 @@ class Smashbox:
         # and re-matched the same target. _pick_target also clears the
         # celebration windows, so set those *after*.
         self._pick_target()
-        self._target_celebrate_until = now + 0.40
-        self._target_next_at = now + 0.40
+        wait = 0.40
+        if self.game_state == "whack-a-mole":
+            # The next target, and its word, wait for the hit's sounds.
+            wait = min(max(wait, self._sound_until - now), self.HIT_SOUND_MAX_SECS)
+        self._target_celebrate_until = now + wait
+        self._target_next_at = now + wait
+
+    # Longest a whack-a-mole hit's sounds hold back the next target.
+    HIT_SOUND_MAX_SECS = 4.0
 
     # Total length of the wrap-celebration window (seconds). Used by
     # both the fanfare scheduler and the post-9 input gate so they

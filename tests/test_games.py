@@ -335,13 +335,17 @@ def test_counting_30_says_the_whole_number(app):
     assert said()[-1] == "voice 10"
 
 
-def test_a_hit_on_a_number_says_the_whole_number(app):
+def test_a_hit_says_no_word(app):
     said = fake_voice(app)
     play(app, "counting-30")
     type_keys(app, "12345678910111213141516171819202")
     before = len(said())
     type_keys(app, "1")
-    assert said()[before:] == ["voice 21"]
+    assert said()[before:] == []
+    play(app, "counting")
+    before = len(said())
+    type_keys(app, "1")
+    assert said()[before:] == []
 
 
 def test_a_wrong_key_says_the_target_again_at_most_every_few_seconds(app):
@@ -360,10 +364,40 @@ def test_a_wrong_key_says_the_target_again_at_most_every_few_seconds(app):
     assert said() == ["voice 1", "voice 1"]
 
 
-def test_a_digit_key_says_its_number_when_smashed(app):
+def test_smash_and_the_shell_say_no_word(app):
     said = fake_voice(app)
-    type_keys(app, "7")
-    assert said() == ["voice 7"]
+    type_keys(app, "7K")
+    play(app, "shell")
+    type_keys(app, "7K")
+    assert said() == []
+
+
+def press(app, ch):
+    app.handle_event(pygame.event.Event(
+        pygame.KEYDOWN, key=ord(ch.lower()), unicode=ch, mod=0, scancode=0))
+
+
+def test_a_sequence_hit_plays_the_chime_alone(app):
+    played = []
+    app._play = played.append
+    play(app, "alphabet")
+    press(app, "A")
+    assert played == [app.snd_special["chime"]]
+
+
+def test_whack_a_mole_shows_the_next_target_after_the_hit_sounds(app):
+    play(app, "whack-a-mole")
+    real_play, played = app._play, []
+    app._play = lambda snd: (played.append(snd), real_play(snd))
+    item = app.target[1]
+    start = time.monotonic()
+    press(app, item)
+    assert app.target is not None and played[0] is app.snd_special["chime"]
+    assert len(played) == 2  # the chime and the key's own sound
+    longest = max(snd.get_length() for snd in played)
+    wait = min(max(0.40, longest), smashbox.Smashbox.HIT_SOUND_MAX_SECS)
+    assert abs(app._target_next_at - start - wait) < 0.1
+    assert app._target_celebrate_until == app._target_next_at
 
 
 @pytest.mark.parametrize("theme", sorted(smashbox.THEME_CAST))
