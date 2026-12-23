@@ -303,6 +303,69 @@ def test_a_hit_plays_the_call_of_the_character_it_brings(app):
         assert played[0] is app.snd_cast[mascots[n - 1][1]]
 
 
+def fake_voice(app):
+    """Give every item a stand-in sound and return the voice sounds played."""
+    voice = {item: f"voice {item}" for item in smashbox.Smashbox.VOICE_ITEMS}
+    app.snd_voice = voice
+    played = []
+    app._play = played.append  # the fixture's teardown clears it
+    return lambda: [p for p in played if p in voice.values()]
+
+
+def test_a_game_says_its_target_once_it_is_shown(app):
+    said = fake_voice(app)
+    play(app, "alphabet")
+    app._tick_voice()
+    app._tick_voice()
+    assert said() == ["voice A"]
+    type_keys(app, "A")
+    app._tick_voice()  # B waits for the celebration of the hit on A
+    assert said() == ["voice A"]
+    app._target_next_at = 0.0
+    app._tick_voice()
+    assert said() == ["voice A", "voice B"]
+
+
+def test_counting_30_says_the_whole_number(app):
+    said = fake_voice(app)
+    play(app, "counting-30")
+    type_keys(app, "123456789")
+    app._target_next_at = 0.0
+    app._tick_voice()
+    assert said()[-1] == "voice 10"
+
+
+def test_a_hit_on_a_number_says_the_whole_number(app):
+    said = fake_voice(app)
+    play(app, "counting-30")
+    type_keys(app, "12345678910111213141516171819202")
+    before = len(said())
+    type_keys(app, "1")
+    assert said()[before:] == ["voice 21"]
+
+
+def test_a_wrong_key_says_the_target_again_at_most_every_few_seconds(app):
+    said = fake_voice(app)
+    play(app, "counting")
+    app._tick_voice()
+    type_keys(app, "5")
+    app._tick_voice()
+    assert said() == ["voice 1"]  # just said, so not again
+    app._voice_said_at -= smashbox.Smashbox.VOICE_REPEAT_SECS
+    type_keys(app, "5")
+    app._tick_voice()
+    assert said() == ["voice 1"]  # not over the "nope"
+    app._voice_due_at = 0.0
+    app._tick_voice()
+    assert said() == ["voice 1", "voice 1"]
+
+
+def test_a_digit_key_says_its_number_when_smashed(app):
+    said = fake_voice(app)
+    type_keys(app, "7")
+    assert said() == ["voice 7"]
+
+
 @pytest.mark.parametrize("theme", sorted(smashbox.THEME_CAST))
 def test_a_theme_cast_fills_the_strip(app, theme):
     use_theme(app, theme)

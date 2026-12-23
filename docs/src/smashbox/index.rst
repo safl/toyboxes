@@ -13,6 +13,28 @@ keys follow their Danish first letter, so K is kat, ko and klaver, and F is
 fugl, fløjte, frø and får. Games sit alongside free play: counting 1 to 9,
 the alphabet, counting 1 to 30, whack-a-mole, and a pretend terminal.
 
+The games say the letter or number they ask for in Danish when it appears,
+and again after a wrong key, at most every four seconds. A hit on a number
+says the whole number, so the last key of 21 says enogtyve, and a digit key
+says its number in free play too. The voice is not in the repository or in the
+released images: it is one file per item in
+``apps/smashbox/assets/sounds/voice/``, named ``a.wav`` to ``z.wav`` and
+``0.wav`` to ``30.wav`` (``.ogg`` works too), which ``.gitignore`` excludes
+and an image built locally includes. An item without a file is not said.
+``apps/smashbox/tools/make_voice.py`` writes all 57 with the Danish voice
+of the Piper text-to-speech engine, and its ``WORDS`` table lists the word
+to say for each when recording them::
+
+   uv venv /tmp/piper && uv pip install -p /tmp/piper piper-tts
+   /tmp/piper/bin/python -m piper_tts.download_voices \
+       --download-dir /tmp/piper da_DK-talesyntese-medium
+   apps/smashbox/tools/make_voice.py --piper /tmp/piper/bin/piper \
+       --model /tmp/piper/da_DK-talesyntese-medium.onnx \
+       apps/smashbox/assets/sounds/voice
+
+The Piper voice is not committed because it was finetuned from a voice
+trained on recordings under a research licence.
+
 The smashbox image boots straight into the app, so the Pi becomes a
 dedicated toy rather than a computer. Nothing is set up by hand on the
 device: the image is flashed and booted, and a parent reaches the settings

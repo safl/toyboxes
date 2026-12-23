@@ -9,6 +9,7 @@ level, where a missing sample, an orphaned asset or a clip index that
 points at the wrong builder would otherwise only show up on the kiosk.
 """
 
+import importlib.util
 import os
 import pathlib
 import queue
@@ -17,6 +18,7 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pygame
 import pytest
 
@@ -94,9 +96,10 @@ def test_every_shipped_sample_is_cycled():
 
 
 def test_every_shipped_sample_is_attributed():
+    """voice/ is in .gitignore: its files are never in the repository."""
     attributions = (SOUNDS / "ATTRIBUTIONS.md").read_text(encoding="utf-8")
     for path in SOUNDS.rglob("*"):
-        if path.suffix in SAMPLE_EXTS:
+        if path.suffix in SAMPLE_EXTS and path.parent.name != "voice":
             rel = path.relative_to(SOUNDS).as_posix()
             assert rel in attributions, rel
 
@@ -328,3 +331,43 @@ def test_framebuffer_flush_forces_a_mode_set(monkeypatch, tmp_path):
     assert struct.unpack_from("I", put, 0)[0] == 264
     activate = struct.unpack_from("I", put, smashbox.FB_VAR_ACTIVATE)[0]
     assert activate == 0x4 | smashbox.FB_ACTIVATE_FORCE
+
+
+def _load_make_voice():
+    path = (Path(__file__).resolve().parent.parent / "apps" / "smashbox"
+            / "tools" / "make_voice.py")
+    spec = importlib.util.spec_from_file_location("make_voice", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_make_voice_has_a_word_for_every_item():
+    make_voice = _load_make_voice()
+    assert tuple(make_voice.WORDS) == smashbox.Smashbox.VOICE_ITEMS
+
+
+def test_make_voice_trims_silence_and_sets_the_peak():
+    make_voice = _load_make_voice()
+    rate = 1000
+    sound = 0.2 * np.sin(np.arange(300) / 3)
+    samples = np.concatenate([np.zeros(500), sound, np.zeros(400)])
+    out = make_voice.trim_and_normalize(samples, rate)
+    edge = int(make_voice.EDGE_SECS * rate)
+    assert len(out) <= len(sound) + 2 * edge
+    assert len(out) >= len(sound) - 2
+    assert abs(np.abs(out).max() - make_voice.PEAK) < 1e-9
+
+
+def test_make_voice_cuts_a_click_away_from_the_word():
+    make_voice = _load_make_voice()
+    rate = 1000
+    sound = 0.2 * np.sin(np.arange(300) / 3)
+    click = np.zeros(400)
+    click[0] = 0.05
+    samples = np.concatenate([np.zeros(100), sound, np.zeros(100),
+                              0.5 * sound, click])
+    out = make_voice.trim_and_normalize(samples, rate)
+    edge = int(make_voice.EDGE_SECS * rate)
+    assert len(samples) - len(click) - 100 <= len(out)
+    assert len(out) <= len(samples) - len(click) - 100 + 2 * edge + 10

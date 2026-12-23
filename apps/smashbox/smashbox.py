@@ -2405,23 +2405,17 @@ class Smashbox:
         ],
     }
 
-    # Digit-key → spoken Danish number basename. Files live under
-    # ``sounds/counts/<basename>.{ogg,wav}``. The set is optional — if
-    # files are missing the loader returns an empty dict and the kiosk
-    # falls back to the piano-note default (and the existing
-    # celebration chime in counting mode). Drop user-recorded voice
-    # samples here and they're picked up automatically on next build.
-    _COUNT_SAMPLES = (
-        ("K_1", "et"),
-        ("K_2", "to"),
-        ("K_3", "tre"),
-        ("K_4", "fire"),
-        ("K_5", "fem"),
-        ("K_6", "seks"),
-        ("K_7", "syv"),
-        ("K_8", "otte"),
-        ("K_9", "ni"),
-    )
+    # Every letter and number a game can ask for, each spoken from
+    # ``sounds/voice/<item, lower case>.{ogg,wav}``. The voice files are
+    # recordings of a person or a voice model not ours to distribute, so
+    # ``voice/`` is in .gitignore: files dropped there go into images
+    # built locally, and an item without a file is not spoken.
+    VOICE_ITEMS = (tuple("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                   + tuple(str(n) for n in range(31)))
+    # A wrong key says the target again, at most this often, and after
+    # the "nope" has sounded.
+    VOICE_REPEAT_SECS = 4.0
+    VOICE_AFTER_NOPE_SECS = 0.35
 
     # Special non-printable keys → clip-art. These keys have no ASCII
     # letter to show, so the burst displays the clip-art alone. Pairs
@@ -2762,6 +2756,13 @@ class Smashbox:
         self._target_celebrate_until = 0.0
         self._target_next_at = 0.0
         self._target_shake_until = 0.0     # gentle "no" shake on wrong input
+        # Each picked target gets a new serial; the voice says a target
+        # once when it appears (_voice_serial), and again after a wrong
+        # key when _voice_due_at is set.
+        self._target_serial = 0
+        self._voice_serial = 0
+        self._voice_said_at = float("-inf")
+        self._voice_due_at = None
         # When the current target was picked; a theme's mascot pops up
         # from then, or from the end of the celebration, whichever is later.
         self._target_picked_at = 0.0
@@ -2841,7 +2842,8 @@ class Smashbox:
         self.muted = False
         self.snd_piano: list = []
         self.snd_special: dict = {}
-        self.snd_counts: dict = {}
+        # Game item ("A", "7", "21") → the Sound saying it.
+        self.snd_voice: dict = {}
         # Keyed sample name → the Sound a theme character plays on a hit.
         self.snd_cast: dict = {}
         # Per-key round-robin cycle: pygame_key → [(Sound, clip_idx), …].
@@ -2904,14 +2906,12 @@ class Smashbox:
                 if base in sounds_by_base
             }
 
-            # Count words — keyed by digit, single sound, no cycle.
-            count_basenames = [base for _, base in self._COUNT_SAMPLES]
-            count_by_base = self._load_samples_by_basename(
-                "counts", count_basenames)
-            self.snd_counts = {
-                getattr(pygame, name): count_by_base[base]
-                for name, base in self._COUNT_SAMPLES
-                if hasattr(pygame, name) and base in count_by_base
+            voice_by_base = self._load_samples_by_basename(
+                "voice", [item.lower() for item in self.VOICE_ITEMS])
+            self.snd_voice = {
+                item: voice_by_base[item.lower()]
+                for item in self.VOICE_ITEMS
+                if item.lower() in voice_by_base
             }
 
             print("[init] sound bank ready "
@@ -2919,7 +2919,7 @@ class Smashbox:
                   f"special={len(self.snd_special)}, "
                   f"key-cycles={len(self._key_cycles)} "
                   f"covering {sum(len(c) for c in self._key_cycles.values())} items, "
-                  f"counts={len(self.snd_counts)})", flush=True)
+                  f"voice={len(self.snd_voice)})", flush=True)
 
         self.supervisor_buffer = ""
         self.corner_held_since: float | None = None
@@ -3146,10 +3146,10 @@ class Smashbox:
             self._play(snd)
             return clip_idx
 
-        # 3. Count words.
-        count_snd = self.snd_counts.get(k)
-        if count_snd is not None:
-            self._play(count_snd)
+        # 3. Digits say their number.
+        digit_snd = self.snd_voice.get(event.unicode or "")
+        if digit_snd is not None and event.unicode.isdigit():
+            self._play(digit_snd)
             return None
 
         # 4. Modifier keys (sprite-only, no sound override).
@@ -3238,6 +3238,10 @@ class Smashbox:
                 else:
                     self._number_typed = ""
                     self._trigger_nope()
+                    if (self._voice_due_at is None
+                            and now - self._voice_said_at
+                            >= self.VOICE_REPEAT_SECS):
+                        self._voice_due_at = now + self.VOICE_AFTER_NOPE_SECS
                 return
 
             # Letter / digit keys → show the character. Special non-
@@ -3378,6 +3382,8 @@ class Smashbox:
 
     def _pick_target(self):
         self._number_typed = ""
+        self._target_serial += 1
+        self._voice_due_at = None
         self._target_picked_at = time.monotonic()
         if self.game_state in SEQUENCES:
             # The sequence in order. Once the row is complete
@@ -3456,10 +3462,13 @@ class Smashbox:
         call = self.snd_cast.get(mascot[1]) if mascot else None
         self._play(call or self.snd_special.get("chime"))
         # Layer the matched key's own sound on top of the chime — hitting
-        # the "D" target in whack-a-mole also plays a dog bark, hitting
-        # "1" in counting also plays "et" (once voice samples are
-        # recorded), etc. Falls through to the piano fallback otherwise.
-        self._play_for_keydown(event)
+        # the "D" target in whack-a-mole also plays a dog bark, etc. A
+        # number says itself, so the last key of 21 says 21 and not 1.
+        said = self.snd_voice.get(self.target[1])
+        if self.target[0] == "number" and said is not None:
+            self._play(said)
+        else:
+            self._play_for_keydown(event)
         self.game_hits += 1
 
         if self.game_state in SEQUENCES:
@@ -3706,6 +3715,7 @@ class Smashbox:
 
         if self.game_state != "smash":
             self._tick_target()
+            self._tick_voice()
             self._draw_target()
             if self.game_state in SEQUENCES:
                 self._draw_count_row()
@@ -3741,6 +3751,22 @@ class Smashbox:
                and now >= self._count_fanfare_sounds[0][0]):
             _, snd = self._count_fanfare_sounds.pop(0)
             self._play(snd)
+
+    def _tick_voice(self):
+        """Say the target once it is shown, after the previous hit's
+        celebration, and again when a wrong key has asked for it."""
+        if self.target is None:
+            return
+        now = time.monotonic()
+        if now < self._target_next_at:
+            return
+        if self._voice_serial != self._target_serial:
+            self._voice_serial = self._target_serial
+        elif self._voice_due_at is None or now < self._voice_due_at:
+            return
+        self._voice_due_at = None
+        self._voice_said_at = now
+        self._play(self.snd_voice.get(self.target[1]))
 
     def _ensure_target_text(self, text: str, typed: str = ""):
         """Render text-based targets (letters / digits) lazily into a

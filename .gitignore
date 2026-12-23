@@ -48,3 +48,8 @@ cijoe-archive/
 
 # Documentation builds
 /docs/builddir/
+
+# Smashbox's spoken letters and numbers: recordings of a person, or made
+# with a voice model whose training data is not ours to distribute. Files
+# here go into images built locally; see apps/smashbox/tools/make_voice.py.
+/apps/smashbox/assets/sounds/voice/
