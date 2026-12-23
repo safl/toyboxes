@@ -191,13 +191,13 @@ def test_papirus_presses_reach_the_app(app, monkeypatch):
     monkeypatch.setattr(smashbox, "set_jack_volume", volumes.append)
     app.papirus = Panel()
     theme = app.theme_idx
-    for name in ("game", "theme", "vol+", "vol-", "vol-", "vol+"):
+    for name in ("game", "theme", "vol+", "vol+", "vol+", "vol-"):
         app.papirus_presses.put(name)
     app.handle_papirus()
     assert app.game_state == "counting" and app.theme_idx != theme
-    # vol+ at the cap sets nothing.
+    # The app starts two steps below the cap, and vol+ at the cap sets nothing.
     top, step = smashbox.VOLUME_MAX_DB, smashbox.VOLUME_STEP_DB
-    assert volumes == [top - step, top - 2 * step, top - step]
+    assert volumes == [top - step, top, top - step]
     assert app.papirus.shown == (
         "counting", smashbox.THEME_ORDER[app.theme_idx], top - step)
 
@@ -515,3 +515,10 @@ def test_sigterm_ends_the_main_loop(app):
         guard.cancel()
         signal.signal(signal.SIGTERM, previous)
     assert not stopped_by_watchdog
+
+
+def test_every_sound_plays_below_full_scale(app):
+    sounds = [*app.snd_special.values(), *app.snd_cast.values(), *app.snd_piano]
+    assert app.snd_cast  # the recorded samples, which peak at full scale
+    for snd in sounds:
+        assert abs(snd.get_volume() - smashbox.MIX_GAIN) < 1 / 128

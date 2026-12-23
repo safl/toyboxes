@@ -49,8 +49,10 @@ also shows what a computer is made of. Sound goes out the Pi's 3.5 mm jack
 to the speaker, which takes its power from one of the Pi's USB ports. The
 image switches HDMI audio off, because it never worked with the monitor,
 and blocks USB audio, because it was flaky, so the jack is the only sound
-output. The jack is held at -10 dB, which leaves the speaker's knob room to
-adjust and limits how loud a toddler can turn it.
+output. Smashbox plays every sound 10 dB below full scale, so that sounds
+playing at once add up without distorting. It starts the jack at -6 dB and
+caps it at 0 dB, which leaves the speaker's knob room to adjust and limits
+how loud a toddler can turn it.
 
 Supervisor panel
 ----------------
@@ -71,9 +73,9 @@ common controls without the supervisor panel. With the box turned so that
 the HAT's four buttons are on top, they are, left to right, the next game,
 the next theme, volume down and volume up, and the e-ink panel shows the
 game, the theme, the volume and the box's IP address. The volume moves in
-3 dB steps from -40 dB up to the -10 dB that ``start.sh`` sets, so it cannot
-go louder than the cap. A redraw takes a few seconds. The image loads the
-HAT's overlay, ``papirus`` with ``panel=e2271cs021``, only when the HAT's
-EEPROM names a PaPiRus, from ``kiosk-papirus.service``. The pins and the
+3 dB steps from -30 dB up to 0 dB. ``start.sh`` starts it two steps below
+that, at -6 dB, and the buttons cannot go louder than the cap. A redraw takes
+a few seconds. The image loads the HAT's overlay, ``papirus`` with
+``panel=e2271cs021``, only when the HAT's EEPROM names a PaPiRus, from ``kiosk-papirus.service``. The pins and the
 buttons' positions on the panel are set in ``PAPIRUS_BUTTONS`` in
 ``apps/smashbox/smashbox.py``.

@@ -33,9 +33,11 @@ if command -v unclutter >/dev/null 2>&1; then
 fi
 
 # The first boot's alsactl init leaves the jack at -20 dB and alsa-restore
-# keeps it there. Pin -10 dB instead: loud enough with the speaker's knob
-# mid-way, and a ceiling on how loud it gets when a toddler turns it up.
-amixer -q -c Headphones sset PCM -- -10dB || true
+# keeps it there. Pin smashbox's VOLUME_START_DB instead, two volume steps
+# below its 0 dB cap: smashbox plays its sounds 10 dB below full scale, so
+# the cap is as loud as -10 dB was, loud enough with the speaker's knob
+# mid-way, and the start leaves the HAT's volume-up button room.
+amixer -q -c Headphones sset PCM -- -6dB || true
 
 export PYTHONUNBUFFERED=1
 python3 /opt/smashbox/smashbox.py

@@ -1253,6 +1253,11 @@ THEME_CAST = {
 # ---------------------------------------------------------------------------
 
 SAMPLE_RATE = 44100  # pygame's default — keeps numpy synthesis and mixer in sync
+# Every sound plays this far below full scale, and the jack's level is that
+# much higher (VOLUME_MAX_DB), so sounds that overlap add up without the
+# mixer clipping them; the recorded samples peak at full scale.
+MIX_GAIN_DB = -10
+MIX_GAIN = 10 ** (MIX_GAIN_DB / 20)
 # Diatonic C major across 2 octaves. Indexed so digits 0..9 map to the
 # first 10 notes (C D E F G A B C D E), and stays consonant with
 # toddler letter-mashing.
@@ -1281,7 +1286,9 @@ def _to_sound(samples):
         s[-fade_out:] *= np.linspace(1.0, 0.0, fade_out)
     s16 = (s * 32767).astype(np.int16)
     stereo = np.column_stack([s16, s16])
-    return pygame.sndarray.make_sound(stereo)
+    sound = pygame.sndarray.make_sound(stereo)
+    sound.set_volume(MIX_GAIN)
+    return sound
 
 
 def _make_piano(freq, duration=0.13):
@@ -2065,11 +2072,14 @@ HAT_DIR = Path("/proc/device-tree/hat")
 GRAPHICS_DIR = Path("/sys/class/graphics")
 _INVERT = bytes(range(255, -1, -1))
 
-# The jack's PCM level. start.sh sets VOLUME_MAX_DB at every start, and the
-# volume buttons stay below it, so a toddler cannot make the box louder.
-VOLUME_MAX_DB = -10
-VOLUME_MIN_DB = -40
+# The jack's PCM level. start.sh sets VOLUME_START_DB at every start, two
+# steps below the cap, and the volume buttons stay below VOLUME_MAX_DB, so a
+# toddler cannot make the box louder. With the sounds at MIX_GAIN_DB, 0 dB
+# is as loud as -10 dB was before.
+VOLUME_MAX_DB = 0
+VOLUME_MIN_DB = -30
 VOLUME_STEP_DB = 3
+VOLUME_START_DB = VOLUME_MAX_DB - 2 * VOLUME_STEP_DB
 IP_SECONDS = 10.0
 
 
@@ -2502,6 +2512,7 @@ class Smashbox:
                     continue
                 try:
                     loaded[base] = pygame.mixer.Sound(path)
+                    loaded[base].set_volume(MIX_GAIN)
                 except pygame.error as e:
                     print(f"[init] sample load failed {path}: {e!r}",
                           flush=True)
@@ -2932,7 +2943,7 @@ class Smashbox:
         self.gate_grace_until = time.monotonic() + 5.0
 
         self.papirus_presses: queue.Queue[str] = queue.Queue()
-        self.volume_db = VOLUME_MAX_DB
+        self.volume_db = VOLUME_START_DB
         self.papirus = None
         if papirus_hat_present():
             self.papirus = PapirusPanel(self.papirus_presses)

@@ -165,10 +165,11 @@ def test_step_volume_stays_below_the_cap():
     assert (top - smashbox.VOLUME_MIN_DB) % smashbox.VOLUME_STEP_DB == 0
 
 
-def test_start_sh_sets_the_volume_cap():
+def test_start_sh_sets_the_starting_volume():
     start = (Path(smashbox.__file__).parent / "rootfs/opt/smashbox/start.sh").read_text()
     # Without the --, amixer reads a negative level as options.
-    assert f"sset PCM -- {smashbox.VOLUME_MAX_DB}dB" in start
+    assert f"sset PCM -- {smashbox.VOLUME_START_DB}dB" in start
+    assert smashbox.step_volume(smashbox.VOLUME_START_DB, 2) == smashbox.VOLUME_MAX_DB
 
 
 def test_set_jack_volume(monkeypatch):
